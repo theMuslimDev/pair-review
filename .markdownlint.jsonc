@@ -1,0 +1,6 @@
+{
+  // Line length: 100, matching ruff. Table rows can't be wrapped in markdown,
+  // so they are exempt; MD060 keeps their columns aligned instead.
+  "MD013": { "line_length": 100, "tables": false },
+  "MD060": { "style": "aligned" }
+}
