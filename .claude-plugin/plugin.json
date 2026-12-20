@@ -1,0 +1,18 @@
+{
+  "name": "pair-review",
+  "version": "0.0.1",
+  "description": "Author-led walkthrough of uncommitted changes: Claude, as the author, walks you through every hunk, code before explanation, with coverage tracked by scripts. You are the only judge.",
+  "author": {
+    "name": "Muhammed Mahmood"
+  },
+  "homepage": "https://github.com/theMuslimDev/pair-review",
+  "repository": "https://github.com/theMuslimDev/pair-review",
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "walkthrough",
+    "review",
+    "git",
+    "coverage"
+  ]
+}
