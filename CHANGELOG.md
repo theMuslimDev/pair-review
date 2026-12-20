@@ -1,0 +1,23 @@
+# Changelog
+
+## Unreleased
+
+## v0.0.1 (experimental)
+
+- Workflow: Claude, as the author, proposes a tour of stops over the uncommitted changes, shows
+  each stop's hunks verbatim, explains only after the reviewer predicts or says "go", and records
+  the reviewer's mark (ok, question, change request). A final report lists change requests, open
+  questions and skipped hunks.
+- `review.py`: parses `git diff HEAD` and untracked files into hashed hunks, including pseudo-hunks
+  for renames, mode changes, binary files, submodules and empty files. Re-reads the diff on every
+  command, so a changed hunk goes back to unseen. `mark` refuses hunks not shown in their current
+  form; `finish` refuses while any hunk is unseen, then deletes the state. State lives in
+  `.git/pair-review/` and never holds notes or explanations.
+- `refs.py`: references to a name across the repo (`ast` for Python, word grep elsewhere), the
+  names a diff defines or touches, and shared-value flags for constants and config keys read in
+  two or more places.
+- Notes go to the chat or to an opt-in notes file, ignored through `.git/info/exclude`.
+- Break signals: session length, three ok marks in a row, and stops marked faster than 1,500
+  lines/hour (stops of 30+ lines only).
+- Plugin and marketplace manifests, so it installs with `claude plugin install`.
+- 62 tests on Python 3.9, building temporary git repos with real diffs.
