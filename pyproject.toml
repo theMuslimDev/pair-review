@@ -1,6 +1,6 @@
 [project]
 name = "pair-review"
-version = "0.0.1"
+version = "0.1.0"
 description = "Claude Code skill for author-led code review: the author walks, the reviewer judges."
 requires-python = ">=3.9"
 dependencies = []

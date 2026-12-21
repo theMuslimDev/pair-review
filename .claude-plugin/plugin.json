@@ -1,6 +1,6 @@
 {
   "name": "pair-review",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Author-led walkthrough of uncommitted changes: Claude, as the author, walks you through every hunk, code before explanation, with coverage tracked by scripts. You are the only judge.",
   "author": {
     "name": "Muhammed Mahmood"

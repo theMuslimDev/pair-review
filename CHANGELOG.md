@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v0.0.1 (experimental)
+## v0.1.0 (2026-12-21)
 
 - Workflow: Claude, as the author, proposes a tour of stops over the uncommitted changes, shows
   each stop's hunks verbatim, explains only after the reviewer predicts or says "go", and records
