@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/design/icon.svg" alt="pair-review icon" width="128"></p>
+
 # pair-review
 
 A Claude Code skill for **author-led code review**. Claude wrote the change, so Claude walks you

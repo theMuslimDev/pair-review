@@ -2,5 +2,8 @@
   // Line length: 100, matching ruff. Table rows can't be wrapped in markdown,
   // so they are exempt; MD060 keeps their columns aligned instead.
   "MD013": { "line_length": 100, "tables": false },
-  "MD060": { "style": "aligned" }
+  "MD060": { "style": "aligned" },
+  // The README opens with the centered icon, above the title.
+  "MD033": { "allowed_elements": ["p", "img"] },
+  "MD041": false
 }
