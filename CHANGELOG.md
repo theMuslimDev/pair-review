@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Branch reviews: `/pair-review branch [base]` (`review.py init --base REF`) covers every commit
+  since the checked-out branch left its base, plus uncommitted changes. Commands refuse while
+  another branch is checked out, so a review can't be overwritten by the wrong diff.
+- `init --base` now diffs from the merge base, not from the tip of the base.
+- `refs.py` uses the base of the review in progress. It always used `HEAD` before.
+- Long new files that are staged or committed are split into chunks, as untracked files already
+  were.
+- `info` prints what is under review (`mode:`).
+- README: the icon is shown at the top.
+
 ## v0.1.0 (2026-12-21)
 
 - Workflow: Claude, as the author, proposes a tour of stops over the uncommitted changes, shows

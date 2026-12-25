@@ -134,6 +134,15 @@ With uncommitted changes in a git repo, run:
 
 (`/pair-review:pair-review` as a plugin), or just ask: "walk me through these changes".
 
+To review the branch you have checked out, for example before opening a pull request, name its base:
+
+```text
+/pair-review branch main
+```
+
+That covers every commit since the branch left `main`, plus anything uncommitted. Newer commits on
+`main` stay out of the diff.
+
 1. **Start.** Claude checks for an earlier review, tells you where the state lives, and asks whether
    notes go in the chat or in a file (`.review/notes.md`, ignored through `.git/info/exclude`).
 2. **Tour.** Claude proposes ordered stops (signatures → tests → implementation → call sites). You
@@ -148,7 +157,8 @@ You can stop at any time. Say "pause", and resume in a later session with `/pair
 
 ## How it works
 
-1. **Parse** the diff against `HEAD`, plus untracked files, into hunks with a content hash.
+1. **Parse** the diff against `HEAD` (or, for a branch, the commit where it left its base), plus
+   untracked files, into hunks with a content hash.
    Renames, mode changes, binary files, submodules and empty files become hunks too, so nothing is
    dropped.
 2. **Reconcile** on every command: the diff is re-read, and a hunk whose content changed goes back
@@ -194,7 +204,11 @@ says code is correct and never recommends approving.
 - The pace figure runs from `show` to `mark`, so it includes Claude's explanation and your
   questions. It can flag a stop as too fast, never prove one was read carefully.
 - Untested on Windows. Merge conflicts are refused: resolve them before reviewing.
-- Reviews uncommitted changes only; reviewing a branch or pull request is not supported yet.
+- A branch review covers the branch you have checked out. It can't review a range between two other
+  commits, or fetch a pull request: check the branch out first.
+- A branch review shows the combined diff, not one commit at a time.
+- Claude may not have written an older branch in the current session, so more reasons will be
+  labelled *inferred*.
 
 ## Tests
 
@@ -203,8 +217,9 @@ uv sync --python 3.9
 uv run pytest
 ```
 
-62 tests, none needing a model. They build temporary git repos with real diffs: modified files,
-renames, deletions, binary files, mode changes, submodules, untracked files, and mid-review edits.
+76 tests, none needing a model. They build temporary git repos with real diffs: modified files,
+renames, deletions, binary files, mode changes, submodules, untracked files, mid-review edits, and
+branches that have diverged from their base.
 Lint with `uv run ruff format . && uv run ruff check .`, and check the plugin with
 `claude plugin validate . --strict`.
 
