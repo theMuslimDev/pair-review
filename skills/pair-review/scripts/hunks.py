@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-CHUNK_TARGET = 80  # untracked files are split into chunks of about this many lines
+CHUNK_TARGET = 80  # new files are split into chunks of about this many lines
 CHUNK_MIN = 40
 CHUNK_MAX = 120
 BINARY_SNIFF_BYTES = 8000
@@ -239,6 +239,8 @@ def parse_tracked(root, target: str, exclude: set) -> list:
         submodule = "160000" in (rec["old_mode"], rec["new_mode"])
         renamed = old_path != new_path
         file_hunks = parse_section_hunks(path, body or [])
+        if status == "A":
+            file_hunks = [part for h in file_hunks for part in split_new_file(h)]
 
         if body is not None and any(line.startswith("Binary files ") for line in body):
             file_hunks = [
@@ -343,28 +345,51 @@ def parse_untracked(root, exclude: set) -> list:
                 Hunk(file=path, kind="empty", note="new empty file", hash_parts=["empty", "new"])
             )
             continue
-        text = decode(data)
-        lines = text.split("\n")
+        lines = decode(data).split("\n")
         missing_newline = lines[-1] != ""
         if not missing_newline:
             lines.pop()
-        bounds = chunk_bounds(path, text, len(lines))
-        for start, end in bounds:
-            body = ["+" + line for line in lines[start:end]]
-            if end == len(lines) and missing_newline:
-                body.append("\\ No newline at end of file")
-            hunks.append(
-                Hunk(
-                    file=path,
-                    kind="untracked",
-                    status="A",
-                    header=f"@@ -0,0 +{start + 1},{end - start} @@",
-                    lines=body,
-                    new_start=start + 1,
-                    new_len=end - start,
-                )
-            )
+        body = ["+" + line for line in lines]
+        if missing_newline:
+            body.append("\\ No newline at end of file")
+        whole = Hunk(
+            file=path,
+            kind="untracked",
+            status="A",
+            header=f"@@ -0,0 +1,{len(lines)} @@",
+            lines=body,
+            new_start=1,
+            new_len=len(lines),
+        )
+        hunks.extend(split_new_file(whole))
     return hunks
+
+
+def split_new_file(whole: Hunk) -> list:
+    """Split a new file's single hunk into chunks; a short one is returned as it is.
+
+    Used for untracked and committed files alike, so committing a file doesn't change
+    its chunks or their hashes.
+    """
+    if whole.new_len <= CHUNK_MAX:
+        return [whole]
+    lines = whole.lines[: whole.new_len]
+    trailer = whole.lines[whole.new_len :]  # "\ No newline at end of file", if any
+    text = "\n".join(line[1:] for line in lines)
+    parts = []
+    for start, end in chunk_bounds(whole.file, text, len(lines)):
+        parts.append(
+            Hunk(
+                file=whole.file,
+                kind=whole.kind,
+                status="A",
+                header=f"@@ -0,0 +{start + 1},{end - start} @@",
+                lines=lines[start:end] + (trailer if end == len(lines) else []),
+                new_start=start + 1,
+                new_len=end - start,
+            )
+        )
+    return parts
 
 
 def chunk_bounds(path: str, text: str, n_lines: int) -> list:
