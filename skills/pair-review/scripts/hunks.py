@@ -126,6 +126,29 @@ def resolve_base(root, base: str = "HEAD") -> tuple:
     raise GitError(f"base {base!r} is not a commit")
 
 
+def merge_base(root, base: str) -> str:
+    """The commit where HEAD's branch left `base`: what a branch review diffs against.
+
+    Diffing against the tip of `base` instead would show its newer commits reversed.
+    """
+    tip, _ = resolve_base(root, base)
+    head, _ = resolve_base(root)
+    if tip is None or head is None:
+        raise GitError("a branch review needs at least one commit")
+    out = subprocess.run(["git", "merge-base", tip, head], cwd=str(root), capture_output=True)
+    if out.returncode != 0:
+        raise GitError(f"HEAD and {base} share no commit (unrelated histories or a shallow clone)")
+    return decode(out.stdout).strip()
+
+
+def current_branch(root) -> str | None:
+    """The checked-out branch name, or None for a detached HEAD."""
+    out = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=str(root), capture_output=True
+    )
+    return decode(out.stdout).strip() if out.returncode == 0 else None
+
+
 def quote_path(path: str) -> str:
     """Quote a path the way git does in "diff --git" headers (with core.quotepath=false)."""
     specials = {

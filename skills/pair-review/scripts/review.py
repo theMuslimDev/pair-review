@@ -112,6 +112,58 @@ def notes_exclude(state: dict) -> list:
     return [notes["path"]] if notes.get("where") == "file" else []
 
 
+def is_branch(state: dict) -> bool:
+    return state["mode"] == "branch"
+
+
+def diff_base(root: Path, state: dict) -> str:
+    """What to diff the working tree against: HEAD, or the merge base in a branch review."""
+    if is_branch(state):
+        return hk.merge_base(root, state["base_ref"])
+    return state["base_ref"]
+
+
+def pin_base(root: Path, base: str) -> str:
+    """Keep a branch or tag name; turn anything else (HEAD~3, a short sha) into its commit.
+
+    HEAD~3 would otherwise slide forward with each new commit and drop hunks from the review.
+    """
+    if base in ("HEAD", "@"):
+        return "HEAD"
+    commit, _ = hk.resolve_base(root, base)
+    name = hk.run_git(root, "rev-parse", "--symbolic-full-name", base, check=False)
+    return base if name.strip() else commit
+
+
+def branch_mismatch(root: Path, state: dict) -> str | None:
+    """Why this checkout isn't the branch under review, or None if it is."""
+    if not is_branch(state):
+        return None
+    now = hk.current_branch(root)
+    if now == state["branch"]:
+        return None
+    return (
+        f"this review is of {state['branch'] or 'a detached HEAD'}, "
+        f"but {now or 'a detached HEAD'} is checked out"
+    )
+
+
+def check_branch(root: Path, state: dict) -> None:
+    """Refuse on another branch: its diff would replace the reviewed hunks in the state."""
+    mismatch = branch_mismatch(root, state)
+    if mismatch:
+        raise ReviewError(f"{mismatch}; switch back, or run `review.py reset`")
+
+
+def active_scope(root: Path) -> tuple:
+    """(base, excluded paths) of the review in progress, for refs.py; HEAD if there is none."""
+    if not state_file(root).exists():
+        return "HEAD", []
+    state = load_state(root)
+    check_branch(root, state)
+    return diff_base(root, state), notes_exclude(state)
+
+
 def open_session(state: dict):
     sessions = state["sessions"]
     return sessions[-1] if sessions and sessions[-1]["ended"] is None else None
@@ -228,7 +280,8 @@ def open_review(root: Path, quiet: bool = False):
     Returns (state, {id: Hunk}, report). The caller saves the state.
     """
     state = load_state(root)
-    live = hk.collect_hunks(root, base=state["base_ref"], exclude=notes_exclude(state))
+    check_branch(root, state)
+    live = hk.collect_hunks(root, base=diff_base(root, state), exclude=notes_exclude(state))
     gone_files = {hid: rec["file"] for hid, rec in state["hunks"].items()}
     report = reconcile(state, live)
     by_id = {}
@@ -300,13 +353,14 @@ def cmd_init(root: Path, args) -> int:
         raise ReviewError(
             "a review is already in progress; use `review.py resume`, or `review.py reset`"
         )
-    base_commit, _ = hk.resolve_base(root, args.base)
+    base_ref = pin_base(root, args.base)
     now = iso(utcnow())
     state = {
         "schema_version": SCHEMA_VERSION,
-        "mode": "worktree",
-        "base_ref": args.base,
-        "base_commit": base_commit,
+        "mode": "worktree" if base_ref == "HEAD" else "branch",
+        "base_ref": base_ref,
+        "base_commit": None,
+        "branch": hk.current_branch(root),
         "notes": {"where": "chat", "path": None},
         "sessions": [{"started": now, "ended": None}],
         "last_activity": now,
@@ -315,15 +369,25 @@ def cmd_init(root: Path, args) -> int:
         "tour": [],
         "current_stop": None,
     }
+    base = diff_base(root, state)
+    state["base_commit"], _ = hk.resolve_base(root, base)
     args.where, args.path = args.notes, args.notes_path
     configure_notes(root, state, args)
-    live = hk.collect_hunks(root, base=args.base, exclude=notes_exclude(state))
+    live = hk.collect_hunks(root, base=base, exclude=notes_exclude(state))
     if not live:
-        raise ReviewError("nothing to review: no uncommitted changes against " + args.base)
+        what = "no changes since the merge base with" if is_branch(state) else "no changes against"
+        raise ReviewError(f"nothing to review: {what} {args.base}")
     reconcile(state, live)
     save_state(root, state)
     files = len({h.file for h in live})
-    print(f"Review started against {base_commit or '(no commits yet: empty tree)'}.")
+    if is_branch(state):
+        commits = f"{base}..HEAD"
+        n = hk.decode(hk.run_git(root, "rev-list", "--count", commits)).strip()
+        print(f"Branch review of {state['branch'] or 'a detached HEAD'} against {args.base}.")
+        print(f"Commits: {n} (`git log {commits}`), plus any uncommitted changes.")
+        print(f"Merge base: {base}")
+    else:
+        print(f"Review started against {state['base_commit'] or '(no commits yet: empty tree)'}.")
     print(f"{len(live)} hunks in {files} files.\n")
     print(state_notice(root))
     return 0
@@ -335,18 +399,26 @@ def cmd_info(root: Path, args) -> int:
         print("state: none")
         return 0
     state = load_state(root)
-    head, _ = hk.resolve_base(root, state["base_ref"])
+    now_at, _ = hk.resolve_base(root, diff_base(root, state))
+    base_name = f"merge base with {state['base_ref']}" if is_branch(state) else state["base_ref"]
     idle = utcnow() - parse_iso(state["last_activity"])
     reasons = []
-    if head != state["base_commit"]:
-        reasons.append(f"base {state['base_commit']} no longer matches {state['base_ref']} {head}")
+    mismatch = branch_mismatch(root, state)
+    if mismatch:
+        reasons.append(mismatch)
+    elif now_at != state["base_commit"]:
+        reasons.append(f"base {state['base_commit']} no longer matches {base_name} {now_at}")
     if idle.days >= STALE_DAYS:
         reasons.append(f"no activity for {idle.days} days")
     c = counts(state)
     marked = sum(1 for s in state["tour"] if s["status"] != "pending")
     print(f"state: {path}")
     print(f"started: {state['sessions'][0]['started']}")
-    print(f"base_commit: {state['base_commit']}  ({state['base_ref']} is now {head})")
+    if is_branch(state):
+        print(f"mode: branch {state['branch'] or '(detached HEAD)'} against {state['base_ref']}")
+    else:
+        print("mode: uncommitted changes")
+    print(f"base_commit: {state['base_commit']}  ({base_name} is now {now_at})")
     print(f"last_activity: {state['last_activity']}  ({idle.days} days ago)")
     print(f"hunks: {c['seen']} seen, {c['skipped_by_user']} skipped, {c['unseen']} unseen")
     print(f"stops: {marked} of {len(state['tour'])} marked")
@@ -357,16 +429,21 @@ def cmd_info(root: Path, args) -> int:
 def cmd_resume(root: Path, args) -> int:
     prior_activity = load_state(root)["last_activity"]
     state, _, _ = open_review(root)
-    head, _ = hk.resolve_base(root, state["base_ref"])
+    now_at, _ = hk.resolve_base(root, diff_base(root, state))
     current = open_session(state)
     if current is not None:  # never paused: the last session ended at its last activity
         current["ended"] = prior_activity
     state["sessions"].append({"started": iso(utcnow()), "ended": None})
     save_state(root, state)
-    if head != state["base_commit"]:
+    if now_at != state["base_commit"] and is_branch(state):
+        print(
+            f"WARNING: the merge base with {state['base_ref']} moved from {state['base_commit']} "
+            f"to {now_at} (a merge or rebase). The diff is now against the new one.\n"
+        )
+    elif now_at != state["base_commit"]:
         print(
             f"WARNING: base {state['base_commit']} no longer matches {state['base_ref']} "
-            f"({head}). Hunks committed since then have left the diff.\n"
+            f"({now_at}). Hunks committed since then have left the diff.\n"
         )
     c = counts(state)
     print(f"Resumed. {c['seen']} seen, {c['skipped_by_user']} skipped, {c['unseen']} unseen.")
@@ -457,7 +534,7 @@ def cmd_list(root: Path, args) -> int:
 
 def widened_hunks(root: Path, state: dict, h, n: int) -> list:
     """The same change re-diffed with n lines of context (may merge with neighbours)."""
-    _, target = hk.resolve_base(root, state["base_ref"])
+    _, target = hk.resolve_base(root, diff_base(root, state))
     flags = [f"-U{n}" if flag == "-U3" else flag for flag in hk.DIFF_FLAGS]
     paths = [h.old_file, h.file] if h.old_file else [h.file]
     patch = hk.decode(hk.run_git(root, "diff", target, *flags, "--", *paths))
@@ -475,7 +552,7 @@ def function_view(root: Path, state: dict, h, n: int) -> str:
     if h.kind not in ("text", "untracked"):
         return f"(--function: not applicable to a {h.kind} hunk)"
     if h.status == "D":
-        _, target = hk.resolve_base(root, state["base_ref"])
+        _, target = hk.resolve_base(root, diff_base(root, state))
         source = hk.old_source(root, target, h.old_file or h.file) or ""
         line, where = h.first_changed_old_line(), "base version; file deleted"
     else:
@@ -511,7 +588,9 @@ def cmd_show(root: Path, args) -> int:
         )
         print(hk.render(h))
         if args.context is not None:
-            if h.kind == "text":
+            if h.status == "A":
+                print("(--context: not applicable to a new file, which has no other lines)")
+            elif h.kind == "text":
                 print(f"--- same change with {args.context} lines of context:")
                 print("\n".join(widened_hunks(root, state, h, args.context)))
             else:
@@ -809,7 +888,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("init", help="parse the diff, create the state, start a session")
-    p.add_argument("--base", default="HEAD")
+    p.add_argument(
+        "--base",
+        default="HEAD",
+        metavar="REF",
+        help="review the checked-out branch since it left REF (default: uncommitted changes only)",
+    )
     p.add_argument("--notes", choices=("chat", "file"), default="chat")
     p.add_argument("--notes-path", default=None)
     p.add_argument("--add-exclude", action="store_true")

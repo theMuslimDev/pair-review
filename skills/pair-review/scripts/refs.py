@@ -14,6 +14,9 @@ Shared values: a module-level constant or config key read in two or more differe
 functions or modules is flagged, with every reader listed. Those readers are coupled
 through the value, even if no diff connects them.
 
+The diff is the one under review: a branch review's merge base if one is in progress,
+otherwise HEAD.
+
 Read-only. Standard library only; Python 3.9+.
 """
 
@@ -30,6 +33,7 @@ if sys.version_info < (3, 9):  # noqa: UP036  (the shebang may find an older pyt
     sys.exit("pair-review needs Python 3.9 or later")
 
 import hunks as hk  # noqa: E402
+import review  # noqa: E402
 
 READ_KINDS = ("read", "key", "keyword", "import")
 MAX_GREP_BYTES = 2_000_000
@@ -217,14 +221,14 @@ def names_in_lines(source: str, lines: set) -> dict:
     return found
 
 
-def changed_names(root: Path, hunks: list) -> dict:
+def changed_names(root: Path, hunks: list, base: str) -> dict:
     """{name: [why, ...]} for every name defined or changed in the diff."""
     names = {}
     by_file = {}
     for h in hunks:
         if h.kind in ("text", "untracked") and h.file.endswith(".py"):
             by_file.setdefault(h.file, []).append(h)
-    _, target = hk.resolve_base(root)
+    _, target = hk.resolve_base(root, base)
     for path, file_hunks in sorted(by_file.items()):
         added = set().union(*(added_lines(h) for h in file_hunks))
         removed = set().union(*(removed_lines(h) for h in file_hunks))
@@ -270,7 +274,10 @@ def format_ref(r: Ref) -> str:
 
 def cmd_name(root: Path, name: str, outside_diff: bool) -> int:
     refs = find_refs(root, {name})[name]
-    ranges = changed_ranges(hk.collect_hunks(root)) if outside_diff else {}
+    ranges = {}
+    if outside_diff:
+        base, exclude = review.active_scope(root)
+        ranges = changed_ranges(hk.collect_hunks(root, base, exclude))
     shown = [r for r in refs if not inside(r, ranges)] if outside_diff else refs
     where = " outside the diff" if outside_diff else ""
     print(f"References to {name}{where}: {len(shown)} (ast for .py, word grep elsewhere)")
@@ -284,8 +291,9 @@ def cmd_name(root: Path, name: str, outside_diff: bool) -> int:
 
 
 def cmd_changed(root: Path) -> int:
-    hunks = hk.collect_hunks(root)
-    names = changed_names(root, hunks)
+    base, exclude = review.active_scope(root)
+    hunks = hk.collect_hunks(root, base, exclude)
+    names = changed_names(root, hunks, base)
     if not names:
         print("No Python names defined or changed in the diff.")
         return 0
@@ -322,6 +330,9 @@ def main(argv=None) -> int:
         if args.changed:
             return cmd_changed(root)
         return cmd_name(root, args.name, args.outside_diff)
+    except review.ReviewError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return exc.code
     except hk.GitError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 3
