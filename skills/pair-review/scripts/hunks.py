@@ -20,6 +20,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import rust
+
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CHUNK_TARGET = 80  # new files are split into chunks of about this many lines
 CHUNK_MIN = 40
@@ -418,7 +420,8 @@ def split_new_file(whole: Hunk) -> list:
 def chunk_bounds(path: str, text: str, n_lines: int) -> list:
     """Split n_lines into [start, end) chunks of about CHUNK_TARGET lines.
 
-    Prefer top-level def/class starts for .py files, else blank lines, else a hard cut.
+    Prefer top-level def/class starts for .py files and item starts (including those in
+    impl, trait and mod blocks) for .rs files, else blank lines, else a hard cut.
     """
     candidates = set()
     if path.endswith(".py"):
@@ -429,6 +432,8 @@ def chunk_bounds(path: str, text: str, n_lines: int) -> list:
                 candidates.add(min([node.lineno] + [d.lineno for d in decorators]) - 1)
         except (SyntaxError, ValueError):
             pass
+    elif path.endswith(".rs"):
+        candidates = rust.chunk_starts(text)
     if not candidates:
         candidates = {i for i, line in enumerate(text.split("\n")[:n_lines]) if not line.strip()}
         candidates = {i + 1 for i in candidates}  # start the next chunk after the blank line
@@ -471,6 +476,18 @@ def python_scopes(source: str) -> list | None:
     return scopes
 
 
+SCOPE_FINDERS = {".py": python_scopes, ".rs": rust.scopes}
+
+
+def has_scopes(path: str) -> bool:
+    return Path(path).suffix in SCOPE_FINDERS
+
+
+def source_scopes(path: str, source: str) -> list | None:
+    """Scopes of a file in a supported language; None if unsupported or unparsable."""
+    return SCOPE_FINDERS[Path(path).suffix](source) if has_scopes(path) else None
+
+
 def innermost_scope(scopes: list, line: int) -> tuple | None:
     containing = [s for s in scopes if s[0] <= line <= s[1]]
     return min(containing, key=lambda s: s[1] - s[0], default=None)
@@ -483,11 +500,11 @@ def old_source(root, base_target: str, path: str) -> str | None:
     return decode(data.stdout) if data.returncode == 0 else None
 
 
-def assign_python_context(root, base_target: str, hunks: list) -> None:
-    """Replace the @@ header context with an ast lookup for .py text hunks."""
+def assign_context(root, base_target: str, hunks: list) -> None:
+    """Replace the @@ header context with the enclosing scope, for supported languages."""
     cache = {}
     for h in hunks:
-        if h.kind not in ("text", "untracked") or not h.file.endswith(".py"):
+        if h.kind not in ("text", "untracked") or not has_scopes(h.file):
             continue
         only_removed = h.added == 0
         key = (h.file, only_removed)
@@ -500,7 +517,7 @@ def assign_python_context(root, base_target: str, hunks: list) -> None:
                     source = None
             else:
                 source = old_source(root, base_target, h.old_file or h.file)
-            cache[key] = python_scopes(source) if source is not None else None
+            cache[key] = source_scopes(h.file, source) if source is not None else None
         scopes = cache[key]
         if scopes is None:
             continue
@@ -548,7 +565,7 @@ def collect_hunks(root, base: str = "HEAD", exclude=()) -> list:
     excluded = set(exclude)
     hunks = parse_tracked(root, target, excluded) + parse_untracked(root, excluded)
     hunks.sort(key=sort_key)
-    assign_python_context(root, target, hunks)
+    assign_context(root, target, hunks)
     assign_hashes(hunks)
     return hunks
 
