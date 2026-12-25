@@ -11,7 +11,7 @@
         "repo": "theMuslimDev/pair-review",
         "ref": "v0.1.0"
       },
-      "description": "Author-led walkthrough of uncommitted changes (you judge, Claude explains)."
+      "description": "Author-led walkthrough of uncommitted changes or a branch (you judge, Claude explains)."
     }
   ],
   "metadata": {

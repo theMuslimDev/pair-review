@@ -1,7 +1,7 @@
 ---
 name: pair-review
-description: Author-led walkthrough of uncommitted changes. Claude, as the author, walks the reviewer through every hunk in a planned tour, shows code before explaining it, labels every "why" as stated or inferred, and tracks coverage with deterministic scripts; the reviewer is the only judge. Use when the user asks to pair-review, walk through, or be talked through their uncommitted changes, or to resume such a review.
-argument-hint: "[resume | fresh]"
+description: Author-led walkthrough of uncommitted changes, or of the checked-out branch against a base. Claude, as the author, walks the reviewer through every hunk in a planned tour, shows code before explaining it, labels every "why" as stated or inferred, and tracks coverage with deterministic scripts; the reviewer is the only judge. Use when the user asks to pair-review, walk through, or be talked through their uncommitted changes or their branch, or to resume such a review.
+argument-hint: "[resume | fresh | branch [base]]"
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/refs.py" *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git rev-parse *)
 ---
 
@@ -64,7 +64,7 @@ act on it. Exit code 3 means environment trouble: stop and say so.
 | Command                                                                            | Use                                                         |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `info`                                                                             | state exists? stale? (start of session)                     |
-| `init [--notes file --add-exclude]` / `resume` / `reset --yes`                     | start, continue, discard                                    |
+| `init [--base REF] [--notes file --add-exclude]` / `resume` / `reset --yes`        | start, continue, discard                                    |
 | `notes set chat` / `notes set file [--path P] [--add-exclude \| --keep-unignored]` | where notes go                                              |
 | `list [--json]`                                                                    | hunks: ID, status, stop, +/-, file, context                 |
 | `tour set -` (JSON on stdin) / `tour show`                                         | plan the stops                                              |
@@ -79,11 +79,19 @@ act on it. Exit code 3 means environment trouble: stop and say so.
 
 ### Start
 
-1. Find Python (above). Check `git status --porcelain`: not a repo, or nothing changed → say so and
-   stop.
+1. Find Python (above). Pick what to review:
+   - **Uncommitted changes** (default): plain `init`.
+   - **The checked-out branch**, when the reviewer asks for a branch or pull request, or names a
+     base: `init --base REF`. It covers every commit since the branch left REF, plus uncommitted
+     changes. If they gave no base, use `git rev-parse --abbrev-ref origin/HEAD`, else `main`, and
+     say which. To review another branch, they check it out first; never switch branches yourself.
+   - Not a repo → say so and stop. `git status --porcelain` empty and no branch asked for → say so,
+     and offer a branch review if the branch has commits of its own.
 2. `review.py info`:
-   - `state: none` → `review.py init`.
-   - state exists, `stale: no` → ask: resume (`resume`) or start fresh (`reset --yes`, then `init`)?
+   - `state: none` → `review.py init`, as picked above.
+   - state exists, `stale: no` → say what it reviews (`mode:`) and ask: resume (`resume`) or start
+     fresh (`reset --yes`, then `init`)?
+   - it's of another branch → say so. They can switch back and resume, or agree to a reset.
    - `stale: yes` → describe it (start date, hunks seen, why it's stale), probably an abandoned or
      already-committed review. **Ask** before `reset --yes`.
 3. Relay the state-file notice from `init`/`resume` (rule 7).
@@ -92,8 +100,9 @@ act on it. Exit code 3 means environment trouble: stop and say so.
    `--add-exclude` (writes `.git/info/exclude`, never `.gitignore`, so the diff under review doesn't
    change) or `--keep-unignored`.
 5. Read context: `docs/design/*.md` (diagram box IDs, invariant IDs), CLAUDE.md, and this
-   conversation if you wrote the code. Note which reasons you can source (stated) and which you
-   can't (inferred).
+   conversation if you wrote the code. In a branch review, also run the `git log` that `init`
+   prints: a commit message is a stated source. Note which reasons you can source (stated) and
+   which you can't (inferred). If you didn't write the code in this session, say so.
 
 ### Orientation
 
