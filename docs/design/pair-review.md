@@ -16,7 +16,7 @@ Box IDs (`gd`, `dp`, …) are the names a tour stop uses for "diagram box".
 ```mermaid
 flowchart LR
   subgraph git["git (read-only)"]
-    gd["gd: git diff HEAD<br/>-M -U3 --no-color"]
+    gd["gd: git diff HEAD<br/>(or the merge base)<br/>-M -U3 --no-color"]
     gu["gu: git ls-files<br/>--others --exclude-standard"]
     wt["wt: working-tree files<br/>(for --function, ast)"]
   end
@@ -40,6 +40,7 @@ flowchart LR
   wt --> cmd
   cmd -- "mark --note, report" --> nf
   dp --> rf
+  st -- "which base" --> rf
   wt --> rf
 ```
 
@@ -105,12 +106,25 @@ Tests check each invariant by ID. The tour uses the same IDs.
 - **Diff command:** `git diff HEAD` with pinned flags (`--no-color --no-ext-diff --no-textconv -M
   -U3 --src-prefix=a/ --dst-prefix=b/`, among others), so user config such as `diff.noprefix` or an
   external diff tool can't change the format. With no commits yet, it diffs against the empty tree.
+- **Branch reviews** (`init --base REF`) use the same command against `git merge-base REF HEAD`.
+  Diffing against the tip of REF would show its newer commits reversed. The new side is still the
+  working tree, so uncommitted changes are included, and `--function` and `refs.py` read the right
+  files. The merge base is worked out again on every command: new commits on REF don't move it, but
+  merging or rebasing onto REF does, and the diff follows. A relative REF such as `HEAD~3` is stored
+  as the commit it names at `init`, so it doesn't slide forward with each new commit.
+- **The state records the branch.** In a branch review, every command that reads hunks refuses while
+  another branch is checked out. Otherwise the other branch's diff would replace the reviewed hunks,
+  and `finish` could pass on an empty diff.
+- **`refs.py` takes its base from the review in progress**, so it can't quietly answer for a
+  different diff. With no review, it uses `HEAD`.
 - **Content hash:** sha256 over the path and each `+`/`-` line. Context lines and `@@` offsets are
   left out, so a hunk keeps its hash when an edit elsewhere shifts its line numbers. Identical hunks
   in one file are told apart by their order.
-- **Untracked files** are split into chunks of about 80 lines at top-level `def`/`class` boundaries
-  (`ast` for `.py`, otherwise a blank line near 80). A new line near the top can shift every
-  boundary and reset the chunks to unseen; that is the safe direction (INV-2).
+- **New files**, untracked or committed, are split into chunks of about 80 lines at top-level
+  `def`/`class` boundaries (`ast` for `.py`, otherwise a blank line near 80). A new line
+  near the top can shift every boundary and reset the chunks to unseen; that is the safe direction
+  (INV-2). Both kinds get the same chunks and hashes, so committing a new file during a branch
+  review keeps its marks.
 - **Reconcile on every command** except `info` and `reset`. If anything changed, the command prints
   a one-line notice (`2 hunks changed → unseen: H3, H5; 1 new: H9`), and a stop that contains a
   reset hunk goes back to `pending`. `refresh` prints the full detail.
