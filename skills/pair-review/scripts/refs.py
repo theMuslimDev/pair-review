@@ -39,6 +39,7 @@ import rust  # noqa: E402
 
 READ_KINDS = ("read", "key", "keyword", "import")
 MAX_GREP_BYTES = 2_000_000
+MAX_TEXT_REFS = 5  # per name in --changed; more are counted, not listed
 
 
 @dataclass
@@ -263,9 +264,24 @@ def changed_names(root: Path, hunks: list, base: str) -> dict:
         if removed:
             old = hk.old_source(root, target, file_hunks[0].old_file or path)
             for name, why in names_in_lines(old or "", removed).items():
-                if why.startswith(("defined", "assigned")) and name not in now_there:
+                # A line that still reads the name must not hide that its definition is gone.
+                still_there = now_there.get(name, "").startswith(("defined", "assigned", "body"))
+                if why.startswith(("defined", "assigned")) and not still_there:
                     names.setdefault(name, []).append(f"removed in the diff ({path})")
     return names
+
+
+def is_foreign_constant(whys: list, refs: list) -> bool:
+    """A constant the diff only reads and the repo doesn't define, like ExitCode::SUCCESS.
+
+    A text match in a source file means that file didn't parse, so it may hold the definition.
+    """
+    if not all(why.startswith("constant read") for why in whys):
+        return False
+    return not any(
+        r.kind in ("def", "assign") or (r.kind == "text" and Path(r.file).suffix in NAME_FINDERS)
+        for r in refs
+    )
 
 
 def shared_value_flag(name: str, refs: list) -> str | None:
@@ -292,6 +308,17 @@ def is_shared_candidate(name: str, refs: list) -> bool:
 def format_ref(r: Ref) -> str:
     scope = f"  {r.scope}" if r.scope else ""
     return f"    {r.file}:{r.line}  {r.kind}{scope}  | {r.text}"
+
+
+def format_outside(name: str, refs: list) -> list:
+    """Lines for one name in --changed. Many text matches (a name like `main`) are counted."""
+    text = [r for r in refs if r.kind == "text"]
+    if len(text) <= MAX_TEXT_REFS:
+        return [format_ref(r) for r in refs]
+    files = len({r.file for r in text})
+    count = f"    text: {len(text)} matches in {files} file{'s' if files > 1 else ''}"
+    hint = f"(refs.py {name} --outside-diff lists them)"
+    return [format_ref(r) for r in refs if r.kind != "text"] + [f"{count} {hint}"]
 
 
 def cmd_name(root: Path, name: str, outside_diff: bool) -> int:
@@ -322,14 +349,14 @@ def cmd_changed(root: Path) -> int:
         return 0
     refs = find_refs(root, set(names))
     ranges = changed_ranges(hunks)
+    foreign = {name for name in names if is_foreign_constant(names[name], refs[name])}
     print("Names defined or changed in the diff, with references outside it:\n")
-    for name in sorted(names):
+    for name in sorted(set(names) - foreign):
         whys = "; ".join(sorted(set(names[name])))
         outside_refs = [r for r in refs[name] if not inside(r, ranges)]
         print(f"{name}  ({whys})")
         if outside_refs:
-            for r in outside_refs:
-                print(format_ref(r))
+            print("\n".join(format_outside(name, outside_refs)))
         else:
             print("    no references outside the diff")
         if is_shared_candidate(name, refs[name]):
@@ -337,6 +364,8 @@ def cmd_changed(root: Path) -> int:
             if flag:
                 print("  " + flag.replace("\n", "\n  "))
         print()
+    if foreign:
+        print("Read in the diff but not defined in this repo: " + ", ".join(sorted(foreign)))
     return 0
 
 

@@ -144,3 +144,60 @@ def test_single_reader_is_not_flagged(make_repo, monkeypatch, cli):
 def test_needs_name_or_changed(seed_repo, cli):
     with pytest.raises(SystemExit):
         cli()
+
+
+@pytest.mark.parametrize("n_matches, collapsed", [(5, False), (6, True)])
+def test_changed_counts_text_matches_above_the_limit(
+    make_repo, monkeypatch, cli, n_matches, collapsed
+):
+    r = make_repo()
+    r.write("lib.py", "def run():\n    return 1\n")
+    r.write("app.py", "import lib\n\nlib.run()\n")
+    r.write("a.log", "run\n" * (n_matches - 1))
+    r.write("b.log", "run\n")
+    r.commit_all()
+    r.write("lib.py", "def run():\n    return 2\n")
+    monkeypatch.chdir(r.root)
+    _, out = cli("--changed")
+    assert "app.py:3  read  <module>  | lib.run()" in out
+    summary = "text: 6 matches in 2 files (refs.py run --outside-diff lists them)"
+    assert (summary in out) == collapsed
+    assert ("b.log:1  text" in out) != collapsed
+    _, out = cli("run", "--outside-diff")
+    assert out.count("  text  ") == n_matches
+
+
+def test_changed_only_names_constants_the_repo_does_not_define(make_repo, monkeypatch, cli):
+    r = make_repo()
+    r.write("a.py", "def f():\n    return 1\n\n\ndef g():\n    return 1\n")
+    r.commit_all()
+    use = "    return AF_INET\n"
+    r.write("a.py", f"from socket import AF_INET\n\n\ndef f():\n{use}\n\ndef g():\n{use}")
+    monkeypatch.chdir(r.root)
+    _, out = cli("--changed")
+    assert "Read in the diff but not defined in this repo: AF_INET\n" in out
+    assert "AF_INET  (" not in out
+    assert "SHARED VALUE" not in out
+
+
+def test_changed_keeps_a_constant_whose_definition_may_be_in_a_broken_file(
+    make_repo, monkeypatch, cli
+):
+    r = make_repo()
+    r.write("config.py", "LIMIT = 1\ndef broken(\n")
+    r.write("a.py", "def f():\n    return 1\n")
+    r.commit_all()
+    r.write("a.py", "def f():\n    return LIMIT\n")
+    monkeypatch.chdir(r.root)
+    _, out = cli("--changed")
+    assert "LIMIT  (constant read in the diff (a.py))" in out
+
+
+def test_changed_reports_a_removed_constant_that_is_still_read(make_repo, monkeypatch, cli):
+    r = make_repo()
+    r.write("a.py", "LIMIT = 1\n\n\ndef f():\n    return LIMIT\n")
+    r.commit_all()
+    r.write("a.py", "def f():\n    return LIMIT + 1\n")
+    monkeypatch.chdir(r.root)
+    _, out = cli("--changed")
+    assert "LIMIT  (constant read in the diff (a.py); removed in the diff (a.py))" in out
