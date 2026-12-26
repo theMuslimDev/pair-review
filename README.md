@@ -184,7 +184,9 @@ You can also run the scripts by hand from inside a repo:
   `review.py --help` for details.
 - `scripts/refs.py NAME [--outside-diff]` finds where a name is used. `refs.py --changed` lists
   every name the diff defines or touches, with its references outside the diff, and flags
-  **shared values**: a constant or config key read by two or more functions or modules.
+  **shared values**: a constant or config key read by two or more functions or modules. A name with
+  more than five plain-text matches gets a count instead of a list, and constants the repo doesn't
+  define are only named.
 
 Hard rules: Claude never edits, stages or commits during a review; code comes before explanation;
 every answer cites a hunk or file line; every reason is labelled stated or inferred; Claude never
@@ -195,10 +197,16 @@ says code is correct and never recommends approving.
 - Read-only is a rule in the skill's instructions, not something Claude Code enforces: the
   scripts write only to `.git/` and the notes file, but nothing stops Claude editing files if it
   ignores its instructions.
-- `--function` and `refs.py` understand Python through `ast`; other languages fall back to a line
-  window and a word-boundary grep.
+- Reviews work in any language. `--function`, hunk labels and `refs.py` also need to know where a
+  function ends and what is a definition or a read: Python uses `ast`, Rust a small scanner, and
+  other languages fall back to a line window and a word-boundary grep.
+- `refs.py` matches names, not types, so a common method name such as `new` lists every `new`. Rust
+  macros are not expanded.
 - A hunk's "context" is the scope of its first changed line, so a hunk that starts with an import
-  is labelled `<module>` even if it also changes a function.
+  is labelled `<module>` even if it also changes a function. For such a hunk, `--function` lists
+  every function and class the hunk changes, and prints them if they total 120 lines or fewer.
+- Only new files are split into chunks. A long rewrite of an existing file can be a single hunk, with
+  one label and one mark for all of it.
 - When a hunk changes mid-review, the script pairs it with an old hunk in the same file by order.
   A wrong pairing is harmless (the hunk is unseen either way), but its ID may move.
 - The pace figure runs from `show` to `mark`, so it includes Claude's explanation and your

@@ -18,7 +18,7 @@ flowchart LR
   subgraph git["git (read-only)"]
     gd["gd: git diff HEAD<br/>(or the merge base)<br/>-M -U3 --no-color"]
     gu["gu: git ls-files<br/>--others --exclude-standard"]
-    wt["wt: working-tree files<br/>(for --function, ast)"]
+    wt["wt: working-tree files<br/>(for --function, refs)"]
   end
 
   subgraph scripts["skill scripts (stdlib, no AI)"]
@@ -26,7 +26,7 @@ flowchart LR
     rc["rc: reconcile<br/>match old↔new by hash;<br/>changed → unseen; new → unseen"]
     st[("st: state.json<br/>.git/pair-review/")]
     cmd["cmd: review.py<br/>list · show · mark · skip<br/>tour · coverage · status · finish"]
-    rf["rf: refs.py<br/>ast walk + grep fallback;<br/>shared-value flags"]
+    rf["rf: refs.py<br/>ast, rust.py, or grep;<br/>shared-value flags"]
   end
 
   nf[/"nf: notes file<br/>.review/notes.md (opt-in)"/]
@@ -121,10 +121,10 @@ Tests check each invariant by ID. The tour uses the same IDs.
   left out, so a hunk keeps its hash when an edit elsewhere shifts its line numbers. Identical hunks
   in one file are told apart by their order.
 - **New files**, untracked or committed, are split into chunks of about 80 lines at top-level
-  `def`/`class` boundaries (`ast` for `.py`, otherwise a blank line near 80). A new line
-  near the top can shift every boundary and reset the chunks to unseen; that is the safe direction
-  (INV-2). Both kinds get the same chunks and hashes, so committing a new file during a branch
-  review keeps its marks.
+  `def`/`class` boundaries (`ast` for `.py`), at item starts (`rust.py` for `.rs`), otherwise at a
+  blank line near 80. A new line near the top can shift every boundary and reset the chunks to
+  unseen; that is the safe direction (INV-2). Both kinds get the same chunks and hashes, so
+  committing a new file during a branch review keeps its marks.
 - **Reconcile on every command** except `info` and `reset`. If anything changed, the command prints
   a one-line notice (`2 hunks changed → unseen: H3, H5; 1 new: H9`), and a stop that contains a
   reset hunk goes back to `pending`. `refresh` prints the full detail.

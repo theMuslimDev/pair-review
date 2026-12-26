@@ -9,6 +9,15 @@
 - `refs.py` uses the base of the review in progress. It always used `HEAD` before.
 - Long new files that are staged or committed are split into chunks, as untracked files already
   were.
+- Rust: hunk labels, `--function`, splitting of long new files, and `refs.py` (definitions, reads,
+  imports, string keys, shared constants) now understand `.rs` files, through a small scanner in
+  `rust.py`. It matches names, not types, and does not expand macros.
+- `refs.py --changed`: more than five plain-text matches for a name are counted instead of listed.
+- `refs.py --changed`: constants that are read but not defined in the repo, such as a standard
+  library's, are only named, and never flagged as shared.
+- `refs.py --changed` reports a removed definition even if a changed line still reads the name.
+- `show --function`: a hunk that starts outside any function lists the functions and classes it
+  changes, and prints them if they are short enough.
 - `info` prints what is under review (`mode:`).
 - README: the icon is shown at the top.
 
