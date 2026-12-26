@@ -493,6 +493,28 @@ def innermost_scope(scopes: list, line: int) -> tuple | None:
     return min(containing, key=lambda s: s[1] - s[0], default=None)
 
 
+def touched_scopes(scopes: list, h: Hunk) -> list:
+    """The innermost scope of every changed line, in file order, without repeats.
+
+    `scopes` must come from the version `h` is read in: the base for a deleted file, else
+    the working tree. There, removed lines count for the scope they were removed inside.
+    """
+    found = set()
+    if h.status == "D":
+        found = {innermost_scope(scopes, n) for n in range(h.old_start, h.old_start + h.old_len)}
+    else:
+        line_no = h.new_start
+        for line in h.lines:
+            if line.startswith("+"):
+                found.add(innermost_scope(scopes, line_no))
+            elif line.startswith("-"):
+                # A scope that starts here comes after the removed line, so it isn't touched.
+                found.add(innermost_scope([s for s in scopes if s[0] < line_no], line_no))
+            if line.startswith(("+", " ")):
+                line_no += 1
+    return sorted((s for s in found if s), key=lambda s: (s[0], -s[1]))
+
+
 def old_source(root, base_target: str, path: str) -> str | None:
     data = subprocess.run(
         ["git", "show", f"{base_target}:{path}"], cwd=str(root), capture_output=True

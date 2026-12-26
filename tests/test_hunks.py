@@ -351,3 +351,22 @@ def test_every_changed_path_appears_in_a_hunk_inv1(make_repo):
     assert changed <= covered, changed - covered
     assert ".review/notes.md" not in covered
     assert len({h.content_hash for h in hs}) == len(hs)
+
+
+def test_touched_scopes_ignores_a_scope_that_starts_after_the_removed_line():
+    scopes = [(3, 6, "def f"), (8, 9, "def g")]
+    before_f = hunks.Hunk(
+        "a.py", "text", lines=["-import x", " ", " def f():", "     a", "-    b", "     c"]
+    )
+    before_f.new_start = 2
+    assert hunks.touched_scopes(scopes, before_f) == [(3, 6, "def f")]
+    only_import = hunks.Hunk("a.py", "text", lines=["-import x", " def f():"], new_start=3)
+    assert hunks.touched_scopes(scopes, only_import) == []
+
+
+def test_touched_scopes_of_a_deleted_file_use_base_lines():
+    h = hunks.Hunk("a.py", "text", status="D", lines=["-x"] * 5, old_start=1, old_len=5)
+    assert hunks.touched_scopes([(1, 2, "def f"), (4, 5, "def g")], h) == [
+        (1, 2, "def f"),
+        (4, 5, "def g"),
+    ]

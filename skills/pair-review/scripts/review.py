@@ -39,6 +39,7 @@ DEFAULT_NOTES_PATH = ".review/notes.md"
 STOP_STATUSES = ("pending", "ok", "question", "change_request")
 STOP_FIELDS = {"stop", "title", "hunks", "diagram_box", "invariants", "predict_first"}
 MAX_TITLE = 120
+MAX_SCOPE_LINES = 120  # show --function prints the scopes a hunk touches up to this total
 
 
 class ReviewError(Exception):
@@ -548,7 +549,11 @@ def widened_hunks(root: Path, state: dict, h, n: int) -> list:
 
 
 def function_view(root: Path, state: dict, h, n: int) -> str:
-    """The whole enclosing def/class (ast, .py) or ±n lines, with line numbers."""
+    """The whole enclosing scope (Python, Rust) or ±n lines, with line numbers.
+
+    A hunk that starts outside any scope (at the imports, say) also gets the scopes its
+    changes touch: always named, and printed if they are short enough together.
+    """
     if h.kind not in ("text", "untracked"):
         return f"(--function: not applicable to a {h.kind} hunk)"
     if h.status == "D":
@@ -559,18 +564,35 @@ def function_view(root: Path, state: dict, h, n: int) -> str:
         source = hk.decode((root / h.file).read_bytes())
         line, where = h.first_changed_new_line(), "working tree"
     lines = source.split("\n")
-    scope = None
-    if h.file.endswith(".py"):
-        scopes = hk.python_scopes(source)
-        scope = hk.innermost_scope(scopes, line) if scopes else None
+    scopes = hk.source_scopes(h.file, source)
+    scope = hk.innermost_scope(scopes, line) if scopes else None
+
+    def numbered(title: str, start: int, end: int) -> list:
+        body = [f"{i:>5} | {lines[i - 1]}" for i in range(start, end + 1) if i <= len(lines)]
+        return [f"--- {title}", *body]
+
     if scope:
         start, end, label = scope
-        title = f"{label}, lines {start}-{end} ({where})"
+        out = numbered(f"{label}, lines {start}-{end} ({where})", start, end)
     else:
         start, end = max(1, line - n), min(len(lines), line + n)
         title = f"lines {start}-{end} (±{n} around line {line}, no enclosing function; {where})"
-    body = [f"{i:>5} | {lines[i - 1]}" for i in range(start, end + 1) if i <= len(lines)]
-    return "\n".join([f"--- {title}", *body])
+        out = numbered(title, start, end)
+        touched = hk.touched_scopes(scopes, h) if scopes else []
+        if touched:
+            out.append("--- scopes this hunk changes:")
+            out += [f"    {label}, lines {first}-{last}" for first, last, label in touched]
+            outer = []
+            for s in touched:  # sorted, so a scope comes after the one it is inside
+                if not outer or s[0] > outer[-1][1]:
+                    outer.append(s)
+            total = sum(last - first + 1 for first, last, _ in outer)
+            if total <= MAX_SCOPE_LINES:
+                for first, last, label in outer:
+                    out += numbered(f"{label}, lines {first}-{last} ({where})", first, last)
+            else:
+                out.append(f"    (not printed: {total} lines, over the limit of {MAX_SCOPE_LINES})")
+    return "\n".join(out)
 
 
 def cmd_show(root: Path, args) -> int:

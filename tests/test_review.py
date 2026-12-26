@@ -459,3 +459,39 @@ def test_scripts_never_write_to_the_work_tree_except_notes(repo, cli):
     assert set(after) - set(before) == {".review/notes.md"}
     assert {k: v for k, v in after.items() if k != ".review/notes.md"} == before
     assert (repo.root / ".git" / "index").read_bytes() == index_before
+
+
+def scope_repo(make_repo, monkeypatch, body_lines):
+    """lib.py with two functions and a class; the diff changes the imports, one and C.m."""
+    body = "    x = 0\n" * body_lines
+    before = f"import os\n\n\ndef one():\n{body}\n\ndef two():\n    pass\n\n\n"
+    before += "class C:\n    def m(self):\n        return 1\n"
+    r = make_repo()
+    r.write("lib.py", before)
+    r.commit_all()
+    after = before.replace("import os", "import sys").replace("x = 0", "x = 1")
+    r.write("lib.py", after.replace("return 1", "return 2").replace("pass", "return"))
+    monkeypatch.chdir(r.root)
+    return r
+
+
+def test_show_function_prints_touched_scopes_when_hunk_starts_at_imports(
+    make_repo, monkeypatch, cli
+):
+    scope_repo(make_repo, monkeypatch, 3)
+    cli("init")
+    _, out = cli("show", "H1", "--function", "--context", "1")
+    assert "--- lines 1-2 (±1 around line 1, no enclosing function; working tree)" in out
+    listed = "    def one, lines 4-7\n    def two, lines 10-11\n    def C.m, lines 15-16\n"
+    assert "--- scopes this hunk changes:\n" + listed in out
+    assert "--- def one, lines 4-7 (working tree)\n    4 | def one():" in out
+    assert "--- def C.m, lines 15-16 (working tree)" in out
+
+
+def test_show_function_only_names_touched_scopes_over_the_limit(make_repo, monkeypatch, cli):
+    scope_repo(make_repo, monkeypatch, 120)
+    cli("init")
+    _, out = cli("show", "H1", "--function", "--context", "1")
+    assert "    def one, lines 4-124\n" in out
+    assert "(not printed: 125 lines, over the limit of 120)" in out
+    assert "--- def one" not in out
