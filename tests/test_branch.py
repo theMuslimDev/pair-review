@@ -173,7 +173,7 @@ def test_show_uses_the_merge_base_for_context_and_deleted_files(repo, cli):
 
 
 def test_refs_follow_the_review_in_progress(repo, cli):
-    assert "No Python names" in cli("--changed", main=refs.main)[1]
+    assert "No Python or Rust names" in cli("--changed", main=refs.main)[1]
     cli("init", "--base", "main")
     _, out = cli("--changed", main=refs.main)
     assert "load  (body changed in the diff (app.py))" in out

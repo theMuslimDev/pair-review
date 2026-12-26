@@ -7,8 +7,9 @@
                                   references outside the diff, plus shared-value flags
 
 Python files are read with `ast` (definitions, reads, writes, imports, keyword
-arguments, string keys such as cfg["seed"]). Other text files fall back to a
-word-boundary grep.
+arguments, string keys such as cfg["seed"]). Rust files are read with the scanner in
+rust.py, which matches names, not types. Other text files fall back to a word-boundary
+grep.
 
 Shared values: a module-level constant or config key read in two or more different
 functions or modules is flagged, with every reader listed. Those readers are coupled
@@ -34,6 +35,7 @@ if sys.version_info < (3, 9):  # noqa: UP036  (the shebang may find an older pyt
 
 import hunks as hk  # noqa: E402
 import review  # noqa: E402
+import rust  # noqa: E402
 
 READ_KINDS = ("read", "key", "keyword", "import")
 MAX_GREP_BYTES = 2_000_000
@@ -116,6 +118,23 @@ def python_refs(path: str, source: str, names: set) -> list:
     return out
 
 
+def rust_refs(path: str, source: str, names: set) -> list:
+    if not any(name in source for name in names):
+        return []
+    scanned = rust.scan(source)
+    if scanned is None:
+        return grep_refs(path, source, names)
+    scopes = rust.item_scopes(scanned)
+    lines = source.split("\n")
+    out = []
+    for name, line, kind in rust.occurrences(scanned):
+        if name in names:
+            scope = hk.innermost_scope(scopes, line)
+            label = scope[2] if scope else "<module>"
+            out.append((name, Ref(path, line, kind, label, lines[line - 1].strip())))
+    return out
+
+
 def grep_refs(path: str, source: str, names: set) -> list:
     pattern = re.compile(r"\b(" + "|".join(re.escape(n) for n in sorted(names)) + r")\b")
     out = []
@@ -135,9 +154,8 @@ def find_refs(root: Path, names: set) -> dict:
         if len(data) > MAX_GREP_BYTES or b"\0" in data[: hk.BINARY_SNIFF_BYTES]:
             continue
         source = hk.decode(data)
-        hits = python_refs(path, source, names) if path.endswith(".py") else None
-        if hits is None:
-            hits = grep_refs(path, source, names)
+        find = {".py": python_refs, ".rs": rust_refs}.get(Path(path).suffix, grep_refs)
+        hits = find(path, source, names)
         seen = set()
         for name, ref in hits:
             key = (name, ref.line, ref.kind)
@@ -184,7 +202,7 @@ def removed_lines(h) -> set:
     return lines
 
 
-def names_in_lines(source: str, lines: set) -> dict:
+def python_names_in_lines(source: str, lines: set) -> dict:
     """{name: why} for names defined, assigned, or (constants/keys) read on these lines."""
     try:
         tree = ast.parse(source)
@@ -221,17 +239,21 @@ def names_in_lines(source: str, lines: set) -> dict:
     return found
 
 
+NAME_FINDERS = {".py": python_names_in_lines, ".rs": rust.names_in_lines}
+
+
 def changed_names(root: Path, hunks: list, base: str) -> dict:
     """{name: [why, ...]} for every name defined or changed in the diff."""
     names = {}
     by_file = {}
     for h in hunks:
-        if h.kind in ("text", "untracked") and h.file.endswith(".py"):
+        if h.kind in ("text", "untracked") and Path(h.file).suffix in NAME_FINDERS:
             by_file.setdefault(h.file, []).append(h)
     _, target = hk.resolve_base(root, base)
     for path, file_hunks in sorted(by_file.items()):
         added = set().union(*(added_lines(h) for h in file_hunks))
         removed = set().union(*(removed_lines(h) for h in file_hunks))
+        names_in_lines = NAME_FINDERS[Path(path).suffix]
         now_there = {}
         if added and (root / path).is_file():
             source = hk.decode((root / path).read_bytes())
@@ -280,7 +302,8 @@ def cmd_name(root: Path, name: str, outside_diff: bool) -> int:
         ranges = changed_ranges(hk.collect_hunks(root, base, exclude))
     shown = [r for r in refs if not inside(r, ranges)] if outside_diff else refs
     where = " outside the diff" if outside_diff else ""
-    print(f"References to {name}{where}: {len(shown)} (ast for .py, word grep elsewhere)")
+    how = "ast for .py, scanner for .rs, word grep elsewhere"
+    print(f"References to {name}{where}: {len(shown)} ({how})")
     for r in shown:
         print(format_ref(r))
     if is_shared_candidate(name, refs):
@@ -295,7 +318,7 @@ def cmd_changed(root: Path) -> int:
     hunks = hk.collect_hunks(root, base, exclude)
     names = changed_names(root, hunks, base)
     if not names:
-        print("No Python names defined or changed in the diff.")
+        print("No Python or Rust names defined or changed in the diff.")
         return 0
     refs = find_refs(root, set(names))
     ranges = changed_ranges(hunks)
