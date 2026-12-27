@@ -147,9 +147,9 @@ That covers every commit since the branch left `main`, plus anything uncommitted
    notes go in the chat or in a file (`.review/notes.md`, ignored through `.git/info/exclude`).
 2. **Tour.** Claude proposes ordered stops (signatures → tests → implementation → call sites). You
    can reorder, merge or veto them.
-3. **Each stop.** The hunks are shown verbatim. You either predict what the code does or say "go".
-   Claude explains, lists any mismatches with your prediction, and answers questions with line
-   citations. You mark the stop **ok**, **question** or **change request**.
+3. **Each stop.** The hunks are pasted into the chat verbatim. You either predict what the code
+   does or say "go". Claude explains, lists any mismatches with your prediction, and answers
+   questions with line citations. You mark the stop **ok**, **question** or **change request**.
 4. **Wrap-up.** Coverage must be complete. You get a final report with change requests, open
    questions and skipped hunks. The state is then deleted.
 
@@ -211,6 +211,9 @@ says code is correct and never recommends approving.
   A wrong pairing is harmless (the hunk is unseen either way), but its ID may move.
 - The pace figure runs from `show` to `mark`, so it includes Claude's explanation and your
   questions. It can flag a stop as too fast, never prove one was read carefully.
+- "Shown" means the script printed the hunk, not that you saw it. Claude is told to paste each hunk
+  into its message, because some apps hide or shorten tool output, but the script can't check that.
+  If you're asked to mark code you haven't seen, ask for it.
 - Untested on Windows. Merge conflicts are refused: resolve them before reviewing.
 - A branch review covers the branch you have checked out. It can't review a range between two other
   commits, or fetch a pull request: check the branch out first.

@@ -19,6 +19,8 @@
 - `show --function`: a hunk that starts outside any function lists the functions and classes it
   changes, and prints them if they are short enough.
 - `info` prints what is under review (`mode:`).
+- Skill: Claude pastes each hunk into its message, and again if something came between the code and
+  its explanation. Tool output alone doesn't always reach the reviewer.
 - README: the icon is shown at the top.
 
 ## v0.1.0 (2026-12-21)
