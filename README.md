@@ -19,9 +19,9 @@ The skill is read-only: it never edits, stages or commits. Fixes happen after th
 See [docs/design/pair-review.md](docs/design/pair-review.md) for the design, the data flow and the
 invariants.
 
-> **Status: experimental.** The scripts are covered by their own test suite, but the skill has not
-> yet been used for a full real review. Expect rough edges; see [CHANGELOG.md](CHANGELOG.md) and
-> the known limits below.
+> **Status: experimental.** The scripts are covered by their own test suite, and the skill has been
+> used in a couple of real reviews. Expect rough edges; see [CHANGELOG.md](CHANGELOG.md) and the
+> known limits below.
 
 This skill and its scripts were written with Claude (Anthropic's AI model) in Claude Code. The
 coverage tracking is plain Python with no model involved, which is why it can hold Claude to

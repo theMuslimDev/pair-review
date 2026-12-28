@@ -53,4 +53,3 @@ and push only when asked.
 2. Languages other than Python and Rust for `--function` and `refs.py`: today they fall back to a
    line window and a word-boundary grep.
 3. Windows: untested.
-4. A first full real review with the skill, then fix what it shows.
