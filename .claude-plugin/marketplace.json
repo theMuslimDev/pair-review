@@ -9,7 +9,7 @@
       "source": {
         "source": "github",
         "repo": "theMuslimDev/pair-review",
-        "ref": "v0.1.0"
+        "ref": "v0.2.0"
       },
       "description": "Author-led walkthrough of uncommitted changes or a branch (you judge, Claude explains)."
     }

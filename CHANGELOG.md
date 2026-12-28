@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 (2026-12-28)
 
 - Branch reviews: `/pair-review branch [base]` (`review.py init --base REF`) covers every commit
   since the checked-out branch left its base, plus uncommitted changes. Commands refuse while
